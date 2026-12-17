@@ -1,0 +1,646 @@
+import React, { useEffect, useState } from 'react';
+import { motion } from 'framer-motion';
+import {
+  Bike,
+  Calendar,
+  Car,
+  CheckCircle2,
+  Clock,
+  Loader2,
+  MessageCircle,
+  Phone,
+  RotateCcw,
+} from 'lucide-react';
+import { SERVICES, STUDIO_INFO } from '../data/studioData';
+import type { BookingRecord, TimeSlotAvailability } from '../types';
+
+interface BookingSectionProps {
+  preselectedServiceId: string;
+  preselectedVehicleType: 'Car' | 'Bike';
+}
+
+function getTodayIso(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export const BookingSection: React.FC<BookingSectionProps> = ({
+  preselectedServiceId,
+  preselectedVehicleType,
+}) => {
+  const [serviceId, setServiceId] = useState(preselectedServiceId || SERVICES[0].id);
+  const [vehicleType, setVehicleType] = useState<'Car' | 'Bike'>(preselectedVehicleType || 'Car');
+  const [vehicleBrand, setVehicleBrand] = useState('');
+  const [vehicleModel, setVehicleModel] = useState('');
+  const [preferredDate, setPreferredDate] = useState(getTodayIso());
+  const [timeSlot, setTimeSlot] = useState('');
+  const [customerName, setCustomerName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [registrationNumber, setRegistrationNumber] = useState('');
+  const [notes, setNotes] = useState('');
+
+  const [slots, setSlots] = useState<TimeSlotAvailability[]>([]);
+  const [slotsLoading, setSlotsLoading] = useState(false);
+  const [slotsError, setSlotsError] = useState<string | null>(null);
+
+  const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [confirmedBooking, setConfirmedBooking] = useState<BookingRecord | null>(null);
+
+  useEffect(() => {
+    if (preselectedServiceId) setServiceId(preselectedServiceId);
+  }, [preselectedServiceId]);
+
+  useEffect(() => {
+    if (preselectedVehicleType) setVehicleType(preselectedVehicleType);
+  }, [preselectedVehicleType]);
+
+  // Fetch real-time slot availability for the selected date
+  useEffect(() => {
+    if (!preferredDate) return;
+    let cancelled = false;
+    setSlotsLoading(true);
+    setSlotsError(null);
+
+    fetch(`/api/bookings/availability?date=${encodeURIComponent(preferredDate)}`)
+      .then(async (res) => {
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Could not load slot availability.');
+        return data as { date: string; slots: TimeSlotAvailability[] };
+      })
+      .then((data) => {
+        if (cancelled) return;
+        setSlots(data.slots);
+        const currentStillFree = data.slots.some(
+          (s) => s.slot === timeSlot && s.available
+        );
+        if (!currentStillFree) {
+          const firstAvailable = data.slots.find((s) => s.available);
+          setTimeSlot(firstAvailable ? firstAvailable.slot : '');
+        }
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setSlotsError(err instanceof Error ? err.message : 'Unable to fetch time slots.');
+      })
+      .finally(() => {
+        if (!cancelled) setSlotsLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [preferredDate, confirmedBooking]);
+
+  const selectedService =
+    SERVICES.find((s) => s.id === serviceId) ?? SERVICES[0];
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+
+    if (!selectedService) {
+      setFormError('Please select a detailing service.');
+      return;
+    }
+    if (vehicleBrand.trim().length < 2) {
+      setFormError('Please enter your vehicle brand (e.g. Toyota, Hyundai, Royal Enfield).');
+      return;
+    }
+    if (vehicleModel.trim().length < 1) {
+      setFormError('Please enter your vehicle model.');
+      return;
+    }
+    if (!preferredDate) {
+      setFormError('Please select your preferred appointment date.');
+      return;
+    }
+    if (!timeSlot) {
+      setFormError('Please choose an available studio time slot.');
+      return;
+    }
+    if (customerName.trim().length < 2) {
+      setFormError('Please enter your full name.');
+      return;
+    }
+    const cleanDigits = phone.replace(/\D/g, '');
+    if (cleanDigits.length < 10 || cleanDigits.length > 15) {
+      setFormError('Please enter a valid 10-digit mobile number.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const response = await fetch('/api/bookings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          serviceId: selectedService.id,
+          serviceName: selectedService.title,
+          vehicleType,
+          vehicleBrand: vehicleBrand.trim(),
+          vehicleModel: vehicleModel.trim(),
+          preferredDate,
+          timeSlot,
+          customerName: customerName.trim(),
+          phone: phone.trim(),
+          registrationNumber: registrationNumber.trim(),
+          notes: notes.trim(),
+        }),
+      });
+
+      const payload = await response.json();
+      if (!response.ok) {
+        throw new Error(payload.error || 'Could not confirm your booking.');
+      }
+
+      setConfirmedBooking(payload.booking as BookingRecord);
+    } catch (err: unknown) {
+      setFormError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to save booking. Please try again or contact us on WhatsApp.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const resetForNewBooking = () => {
+    setConfirmedBooking(null);
+    setVehicleBrand('');
+    setVehicleModel('');
+    setRegistrationNumber('');
+    setNotes('');
+    setFormError(null);
+  };
+
+  const whatsappConfirmHref = confirmedBooking
+    ? `https://wa.me/${STUDIO_INFO.whatsappNumber}?text=${encodeURIComponent(
+        `Hello Guru Nanak Arts Jakhal,\n\nI have booked a detailing slot:\n• Reference: ${confirmedBooking.reference}\n• Service: ${confirmedBooking.serviceName}\n• Vehicle: ${confirmedBooking.vehicleType} — ${confirmedBooking.vehicleBrand} ${confirmedBooking.vehicleModel}${
+          confirmedBooking.registrationNumber
+            ? ` (${confirmedBooking.registrationNumber})`
+            : ''
+        }\n• Date & Slot: ${confirmedBooking.preferredDate} at ${confirmedBooking.timeSlot}\n• Name: ${confirmedBooking.customerName}\n• Phone: ${confirmedBooking.phone}\n\nPlease confirm my studio bay.`
+      )}`
+    : '#';
+
+  return (
+    <section
+      id="booking"
+      className="relative bg-[#080808] py-24 sm:py-32"
+    >
+      <div className="gold-hairline mx-auto max-w-[1400px]" />
+
+      <div className="mx-auto max-w-[1400px] px-4 pt-20 sm:px-6 lg:px-10">
+        <div className="grid grid-cols-1 gap-12 lg:grid-cols-12">
+          {/* Left Studio Concierge Column */}
+          <div className="flex flex-col justify-between lg:col-span-5">
+            <div>
+              <p className="text-xs uppercase tracking-[0.24em] text-[#C9A86A]">
+                06 · Reserve Your Bay
+              </p>
+              <h2 className="mt-4 font-editorial text-4xl sm:text-5xl font-medium leading-[1.08] text-[#F4F0E8]">
+                Book Your Studio
+                <span className="block italic text-[#D4AF37]">Detailing Slot</span>
+              </h2>
+              <p className="mt-5 text-sm sm:text-base leading-[1.75] text-[#F4F0E8]/72">
+                Select your treatment, tell us about your car or motorcycle, and reserve
+                an available time slot at our Jakhal Mandi detailing studio. Every booking
+                is confirmed against live studio availability.
+              </p>
+
+              <div className="mt-8 space-y-4 rounded-sm border border-white/10 bg-carbon-weave p-6">
+                <div className="flex items-center justify-between text-sm">
+                  <span className="text-[#F4F0E8]/60">Studio Hours</span>
+                  <span className="font-medium text-[#F4F0E8] tabular-nums">
+                    {STUDIO_INFO.hours}
+                  </span>
+                </div>
+                <div className="h-px bg-white/10" />
+                <div className="flex items-center justify-between text-sm">
+                  <span className="text-[#F4F0E8]/60">Studio Lead</span>
+                  <span className="font-medium text-[#F4F0E8]">{STUDIO_INFO.owner}</span>
+                </div>
+                <div className="h-px bg-white/10" />
+                <div className="flex items-center justify-between text-sm">
+                  <span className="text-[#F4F0E8]/60">Direct Line</span>
+                  <a
+                    href={`tel:${STUDIO_INFO.phoneRaw}`}
+                    className="font-medium text-[#D4AF37] tabular-nums hover:underline"
+                  >
+                    {STUDIO_INFO.phoneDisplay}
+                  </a>
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-8 rounded-sm border border-[#D4AF37]/25 bg-[#121212] p-6">
+              <p className="text-xs uppercase tracking-[0.18em] text-[#C9A86A]">
+                Prefer Instant Messaging?
+              </p>
+              <p className="mt-2 text-sm leading-relaxed text-[#F4F0E8]/70">
+                Share photos of your car or bike directly on WhatsApp for quick paint
+                advice and custom package consultation.
+              </p>
+              <div className="mt-4 flex flex-wrap gap-3">
+                <a
+                  href={`https://wa.me/${STUDIO_INFO.whatsappNumber}?text=${encodeURIComponent(
+                    'Hello Guru Nanak Arts Jakhal, I would like to inquire about detailing for my vehicle.'
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 rounded-sm border border-[#D4AF37]/50 px-4 py-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-[#D4AF37] transition-colors hover:bg-[#D4AF37] hover:text-[#080808]"
+                >
+                  <MessageCircle className="h-4 w-4" />
+                  <span>WhatsApp Studio</span>
+                </a>
+                <a
+                  href={`tel:${STUDIO_INFO.phoneRaw}`}
+                  className="inline-flex items-center gap-2 rounded-sm border border-white/15 px-4 py-2.5 text-xs font-medium uppercase tracking-[0.14em] text-[#F4F0E8]/85 transition-colors hover:border-[#D4AF37] hover:text-[#D4AF37]"
+                >
+                  <Phone className="h-3.5 w-3.5" />
+                  <span>Call {STUDIO_INFO.phoneRaw}</span>
+                </a>
+              </div>
+            </div>
+          </div>
+
+          {/* Right Interactive Booking Form / Confirmation Card */}
+          <div className="lg:col-span-7">
+            <motion.div
+              initial={{ opacity: 0, y: 18 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, amount: 0.15 }}
+              transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
+              className="rounded-sm border border-[#D4AF37]/30 bg-[#121212] p-6 sm:p-9"
+            >
+              {confirmedBooking ? (
+                <div className="space-y-7">
+                  <div className="flex flex-col items-start justify-between gap-4 border-b border-white/10 pb-6 sm:flex-row sm:items-center">
+                    <div className="flex items-center gap-3.5">
+                      <div className="flex h-12 w-12 items-center justify-center rounded-full border border-[#D4AF37]/50 bg-[#D4AF37]/15 text-[#D4AF37]">
+                        <CheckCircle2 className="h-6 w-6" />
+                      </div>
+                      <div>
+                        <p className="text-xs uppercase tracking-[0.2em] text-[#C9A86A]">
+                          Slot Reserved &amp; Stored
+                        </p>
+                        <h3 className="mt-0.5 font-editorial text-3xl text-[#F4F0E8]">
+                          Booking Confirmed
+                        </h3>
+                      </div>
+                    </div>
+
+                    <div className="rounded-sm border border-[#D4AF37]/40 bg-[#080808] px-4 py-2 text-left sm:text-right">
+                      <p className="text-[10px] uppercase tracking-[0.2em] text-[#F4F0E8]/55">
+                        Booking Reference
+                      </p>
+                      <p className="font-mono text-base font-semibold tracking-wider text-[#D4AF37] tabular-nums">
+                        {confirmedBooking.reference}
+                      </p>
+                    </div>
+                  </div>
+
+                  <dl className="grid grid-cols-1 gap-4 rounded-sm border border-white/10 bg-[#151515] p-5 sm:grid-cols-2">
+                    <div>
+                      <dt className="text-[11px] uppercase tracking-[0.16em] text-[#F4F0E8]/50">
+                        Selected Service
+                      </dt>
+                      <dd className="mt-1 text-sm font-medium text-[#F4F0E8]">
+                        {confirmedBooking.serviceName}
+                      </dd>
+                    </div>
+
+                    <div>
+                      <dt className="text-[11px] uppercase tracking-[0.16em] text-[#F4F0E8]/50">
+                        Vehicle
+                      </dt>
+                      <dd className="mt-1 text-sm font-medium text-[#F4F0E8]">
+                        {confirmedBooking.vehicleType} · {confirmedBooking.vehicleBrand}{' '}
+                        {confirmedBooking.vehicleModel}
+                        {confirmedBooking.registrationNumber
+                          ? ` (${confirmedBooking.registrationNumber})`
+                          : ''}
+                      </dd>
+                    </div>
+
+                    <div>
+                      <dt className="text-[11px] uppercase tracking-[0.16em] text-[#F4F0E8]/50">
+                        Preferred Date &amp; Slot
+                      </dt>
+                      <dd className="mt-1 text-sm font-medium text-[#D4AF37] tabular-nums">
+                        {confirmedBooking.preferredDate} · {confirmedBooking.timeSlot}
+                      </dd>
+                    </div>
+
+                    <div>
+                      <dt className="text-[11px] uppercase tracking-[0.16em] text-[#F4F0E8]/50">
+                        Client Contact
+                      </dt>
+                      <dd className="mt-1 text-sm font-medium text-[#F4F0E8] tabular-nums">
+                        {confirmedBooking.customerName} · {confirmedBooking.phone}
+                      </dd>
+                    </div>
+
+                    {confirmedBooking.notes && (
+                      <div className="sm:col-span-2 border-t border-white/10 pt-3">
+                        <dt className="text-[11px] uppercase tracking-[0.16em] text-[#F4F0E8]/50">
+                          Service Notes
+                        </dt>
+                        <dd className="mt-1 text-sm text-[#F4F0E8]/80">
+                          {confirmedBooking.notes}
+                        </dd>
+                      </div>
+                    )}
+                  </dl>
+
+                  <p className="text-xs leading-relaxed text-[#F4F0E8]/60">
+                    Your booking has been securely recorded. Tap below to send your
+                    booking reference directly to our WhatsApp desk for rapid bay check-in.
+                  </p>
+
+                  <div className="flex flex-col gap-3 sm:flex-row">
+                    <a
+                      href={whatsappConfirmHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex-1 inline-flex items-center justify-center gap-2 rounded-sm bg-[#D4AF37] px-6 py-3.5 text-xs font-semibold uppercase tracking-[0.16em] text-[#080808] transition-colors hover:bg-[#C9A86A]"
+                    >
+                      <MessageCircle className="h-4 w-4" />
+                      <span>Send Confirmation on WhatsApp</span>
+                    </a>
+
+                    <button
+                      type="button"
+                      onClick={resetForNewBooking}
+                      className="inline-flex items-center justify-center gap-2 rounded-sm border border-white/20 px-5 py-3.5 text-xs font-medium uppercase tracking-[0.14em] text-[#F4F0E8] transition-colors hover:border-[#D4AF37] hover:text-[#D4AF37] cursor-pointer"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      <span>New Booking</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <form onSubmit={handleSubmit} noValidate className="space-y-6">
+                  {/* Step 1: Service Selection */}
+                  <div>
+                    <label
+                      htmlFor="booking-service"
+                      className="block text-xs uppercase tracking-[0.18em] text-[#C9A86A]"
+                    >
+                      1. Select Service
+                    </label>
+                    <select
+                      id="booking-service"
+                      value={serviceId}
+                      onChange={(e) => setServiceId(e.target.value)}
+                      className="mt-2 w-full rounded-sm border border-white/15 bg-[#0A0A0A] px-4 py-3 text-sm text-[#F4F0E8] focus:border-[#D4AF37] focus:outline-none"
+                    >
+                      {SERVICES.map((svc) => (
+                        <option key={svc.id} value={svc.id}>
+                          {svc.categoryLabel} — {svc.title}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Step 2: Vehicle Type (Car or Bike) & Make/Model */}
+                  <div className="grid grid-cols-1 gap-5 sm:grid-cols-12">
+                    <div className="sm:col-span-4">
+                      <span className="block text-xs uppercase tracking-[0.18em] text-[#C9A86A]">
+                        2. Vehicle Type
+                      </span>
+                      <div className="mt-2 grid grid-cols-2 gap-2">
+                        {(['Car', 'Bike'] as const).map((type) => {
+                          const active = vehicleType === type;
+                          return (
+                            <button
+                              key={type}
+                              type="button"
+                              onClick={() => setVehicleType(type)}
+                              className={`flex items-center justify-center gap-2 rounded-sm border py-3 text-xs font-semibold uppercase tracking-[0.14em] transition-colors cursor-pointer ${
+                                active
+                                  ? 'border-[#D4AF37] bg-[#D4AF37] text-[#080808]'
+                                  : 'border-white/15 bg-[#0A0A0A] text-[#F4F0E8]/75 hover:border-[#D4AF37]/50'
+                              }`}
+                            >
+                              {type === 'Car' ? (
+                                <Car className="h-4 w-4" />
+                              ) : (
+                                <Bike className="h-4 w-4" />
+                              )}
+                              <span>{type}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="sm:col-span-4">
+                      <label
+                        htmlFor="vehicle-brand"
+                        className="block text-xs uppercase tracking-[0.18em] text-[#C9A86A]"
+                      >
+                        3. Vehicle Brand *
+                      </label>
+                      <input
+                        id="vehicle-brand"
+                        type="text"
+                        required
+                        value={vehicleBrand}
+                        onChange={(e) => setVehicleBrand(e.target.value)}
+                        placeholder={vehicleType === 'Car' ? 'e.g. Toyota, BMW' : 'e.g. Royal Enfield'}
+                        className="mt-2 w-full rounded-sm border border-white/15 bg-[#0A0A0A] px-4 py-3 text-sm text-[#F4F0E8] placeholder:text-[#F4F0E8]/35 focus:border-[#D4AF37] focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-4">
+                      <label
+                        htmlFor="vehicle-model"
+                        className="block text-xs uppercase tracking-[0.18em] text-[#C9A86A]"
+                      >
+                        4. Vehicle Model *
+                      </label>
+                      <input
+                        id="vehicle-model"
+                        type="text"
+                        required
+                        value={vehicleModel}
+                        onChange={(e) => setVehicleModel(e.target.value)}
+                        placeholder={vehicleType === 'Car' ? 'e.g. Fortuner Legender' : 'e.g. Interceptor 650'}
+                        className="mt-2 w-full rounded-sm border border-white/15 bg-[#0A0A0A] px-4 py-3 text-sm text-[#F4F0E8] placeholder:text-[#F4F0E8]/35 focus:border-[#D4AF37] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Step 3: Preferred Date & Live Available Time Slots */}
+                  <div className="grid grid-cols-1 gap-5 sm:grid-cols-12">
+                    <div className="sm:col-span-5">
+                      <label
+                        htmlFor="preferred-date"
+                        className="flex items-center gap-1.5 text-xs uppercase tracking-[0.18em] text-[#C9A86A]"
+                      >
+                        <Calendar className="h-3.5 w-3.5" />
+                        <span>5. Preferred Date *</span>
+                      </label>
+                      <input
+                        id="preferred-date"
+                        type="date"
+                        required
+                        min={getTodayIso()}
+                        value={preferredDate}
+                        onChange={(e) => setPreferredDate(e.target.value)}
+                        className="mt-2 w-full rounded-sm border border-white/15 bg-[#0A0A0A] px-4 py-3 text-sm text-[#F4F0E8] tabular-nums focus:border-[#D4AF37] focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-7">
+                      <div className="flex items-center justify-between">
+                        <span className="flex items-center gap-1.5 text-xs uppercase tracking-[0.18em] text-[#C9A86A]">
+                          <Clock className="h-3.5 w-3.5" />
+                          <span>6. Available Time Slot *</span>
+                        </span>
+                        {slotsLoading && (
+                          <span className="text-[11px] text-[#F4F0E8]/55">Checking bays...</span>
+                        )}
+                      </div>
+
+                      {slotsError ? (
+                        <p className="mt-2 text-xs text-[#E31B23]">{slotsError}</p>
+                      ) : (
+                        <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                          {slots.map(({ slot, available }) => {
+                            const selected = timeSlot === slot && available;
+                            return (
+                              <button
+                                key={slot}
+                                type="button"
+                                disabled={!available || slotsLoading}
+                                onClick={() => setTimeSlot(slot)}
+                                className={`rounded-sm border px-3 py-2.5 text-xs font-medium tabular-nums whitespace-nowrap transition-colors ${
+                                  !available
+                                    ? 'border-white/5 bg-[#0A0A0A] text-[#F4F0E8]/25 line-through cursor-not-allowed'
+                                    : selected
+                                    ? 'border-[#D4AF37] bg-[#D4AF37] text-[#080808] font-semibold cursor-pointer'
+                                    : 'border-white/15 bg-[#0A0A0A] text-[#F4F0E8]/85 hover:border-[#D4AF37]/50 cursor-pointer'
+                                }`}
+                              >
+                                {slot}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Step 4: Customer Details */}
+                  <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
+                    <div>
+                      <label
+                        htmlFor="customer-name"
+                        className="block text-xs uppercase tracking-[0.18em] text-[#C9A86A]"
+                      >
+                        7. Your Name *
+                      </label>
+                      <input
+                        id="customer-name"
+                        type="text"
+                        required
+                        value={customerName}
+                        onChange={(e) => setCustomerName(e.target.value)}
+                        placeholder="Full name"
+                        className="mt-2 w-full rounded-sm border border-white/15 bg-[#0A0A0A] px-4 py-3 text-sm text-[#F4F0E8] placeholder:text-[#F4F0E8]/35 focus:border-[#D4AF37] focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="customer-phone"
+                        className="block text-xs uppercase tracking-[0.18em] text-[#C9A86A]"
+                      >
+                        8. Phone Number *
+                      </label>
+                      <input
+                        id="customer-phone"
+                        type="tel"
+                        required
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                        placeholder="10-digit mobile number"
+                        className="mt-2 w-full rounded-sm border border-white/15 bg-[#0A0A0A] px-4 py-3 text-sm text-[#F4F0E8] tabular-nums placeholder:text-[#F4F0E8]/35 focus:border-[#D4AF37] focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="vehicle-reg"
+                        className="block text-xs uppercase tracking-[0.18em] text-[#C9A86A]"
+                      >
+                        9. Reg. Number (Optional)
+                      </label>
+                      <input
+                        id="vehicle-reg"
+                        type="text"
+                        value={registrationNumber}
+                        onChange={(e) => setRegistrationNumber(e.target.value.toUpperCase())}
+                        placeholder="e.g. HR 22 XX 0001"
+                        className="mt-2 w-full rounded-sm border border-white/15 bg-[#0A0A0A] px-4 py-3 text-sm uppercase text-[#F4F0E8] placeholder:normal-case placeholder:text-[#F4F0E8]/35 focus:border-[#D4AF37] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Step 5: Additional Service Notes */}
+                  <div>
+                    <label
+                      htmlFor="service-notes"
+                      className="block text-xs uppercase tracking-[0.18em] text-[#C9A86A]"
+                    >
+                      10. Additional Service Notes (Optional)
+                    </label>
+                    <textarea
+                      id="service-notes"
+                      rows={3}
+                      value={notes}
+                      onChange={(e) => setNotes(e.target.value)}
+                      placeholder="Mention any paint swirl concerns, PPF finish preference (Gloss or Matte), or specific interior areas..."
+                      className="mt-2 w-full rounded-sm border border-white/15 bg-[#0A0A0A] px-4 py-3 text-sm text-[#F4F0E8] placeholder:text-[#F4F0E8]/35 focus:border-[#D4AF37] focus:outline-none"
+                    />
+                  </div>
+
+                  {formError && (
+                    <div
+                      role="alert"
+                      className="rounded-sm border border-[#E31B23]/50 bg-[#B51220]/15 px-4 py-3 text-xs text-[#F4F0E8]"
+                    >
+                      {formError}
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-sm bg-[#D4AF37] px-6 py-4 text-xs font-semibold uppercase tracking-[0.18em] text-[#080808] transition-all hover:bg-[#C9A86A] disabled:opacity-60 cursor-pointer"
+                  >
+                    {submitting ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        <span>Reserving Your Studio Slot...</span>
+                      </>
+                    ) : (
+                      <span>Confirm Studio Booking</span>
+                    )}
+                  </button>
+                </form>
+              )}
+            </motion.div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+};

@@ -1,0 +1,6 @@
+{
+  "name": "Guru Nanak Arts Jakhal — Detailing Studio",
+  "description": "Ultra-premium automotive detailing, Paint Protection Film (PPF), ceramic and graphene coating, and custom car and motorcycle care studio in Jakhal Mandi, Haryana, India.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

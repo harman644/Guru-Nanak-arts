@@ -1,0 +1,52 @@
+export type ServiceCategoryId =
+  | 'car-detailing'
+  | 'ppf'
+  | 'ceramic'
+  | 'graphene'
+  | 'bike-detailing'
+  | 'customization';
+
+export interface ServiceOffering {
+  id: string;
+  categoryId: ServiceCategoryId;
+  categoryLabel: string;
+  title: string;
+  subtitle: string;
+  description: string;
+  highlights: string[];
+  vehicleType: 'Car' | 'Bike' | 'Both';
+  image: string;
+  imageAlt: string;
+}
+
+export interface GalleryItem {
+  id: string;
+  title: string;
+  category: 'Car Detailing' | 'PPF & Ceramic' | 'Interior Craft' | 'Bike Care';
+  vehicle: string;
+  caption: string;
+  image: string;
+  aspect: 'tall' | 'wide' | 'square';
+}
+
+export interface BookingRecord {
+  reference: string;
+  serviceId: string;
+  serviceName: string;
+  vehicleType: 'Car' | 'Bike';
+  vehicleBrand: string;
+  vehicleModel: string;
+  preferredDate: string;
+  timeSlot: string;
+  customerName: string;
+  phone: string;
+  registrationNumber: string;
+  notes: string;
+  status: 'Confirmed';
+  createdAt: string;
+}
+
+export interface TimeSlotAvailability {
+  slot: string;
+  available: boolean;
+}
