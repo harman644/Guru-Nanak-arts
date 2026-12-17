@@ -41,6 +41,8 @@ export interface BookingRecord {
   vehicleModel: string;
   preferredDate: string;
   timeSlot: string;
+  slotId?: string;
+  timezone?: string;
   customerName: string;
   phone: string;
   registrationNumber: string;
@@ -51,6 +53,10 @@ export interface BookingRecord {
 }
 
 export interface TimeSlotAvailability {
+  id: string;
   slot: string;
+  label: string;
+  startTime?: string;
+  endTime?: string;
   available: boolean;
 }

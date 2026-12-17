@@ -30,14 +30,7 @@ const ALL_CHANNELS: { id: DeliveryChannel; label: string; sub: string }[] = [
   { id: 'Gmail', label: 'Gmail', sub: STUDIO_INFO.studioEmail },
 ];
 
-const DEFAULT_STUDIO_SLOTS: TimeSlotAvailability[] = [
-  { slot: '09:00 AM', available: true },
-  { slot: '11:00 AM', available: true },
-  { slot: '01:00 PM', available: true },
-  { slot: '03:00 PM', available: true },
-  { slot: '05:00 PM', available: true },
-  { slot: '06:30 PM', available: true },
-];
+const STUDIO_TIMEZONE = 'Asia/Kolkata';
 
 async function safeReadJson<T>(res: Response): Promise<T | null> {
   try {
@@ -49,12 +42,195 @@ async function safeReadJson<T>(res: Response): Promise<T | null> {
   }
 }
 
+function pickStringValue(value: unknown, depth = 0): string {
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    return trimmed && trimmed !== '[object Object]' ? trimmed : '';
+  }
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return String(value);
+  }
+  if (depth < 2 && value && typeof value === 'object' && !Array.isArray(value)) {
+    const record = value as Record<string, unknown>;
+    const candidateKeys = [
+      'label',
+      'slot',
+      'time',
+      'startTime',
+      'start',
+      'display',
+      'value',
+      'name',
+      'title',
+      'id',
+    ];
+    for (const key of candidateKeys) {
+      if (key in record) {
+        const extracted = pickStringValue(record[key], depth + 1);
+        if (extracted) return extracted;
+      }
+    }
+  }
+  return '';
+}
+
+function toSafeErrorMessage(err: unknown, fallback: string): string {
+  if (typeof err === 'string') {
+    const cleaned = err.trim();
+    if (cleaned && cleaned !== '[object Object]' && !/pattern|json|token|unexpected/i.test(cleaned)) {
+      return cleaned;
+    }
+    return fallback;
+  }
+  if (err instanceof Error) {
+    const cleaned = err.message?.trim() ?? '';
+    if (cleaned && cleaned !== '[object Object]' && !/pattern|json|token|unexpected/i.test(cleaned)) {
+      return cleaned;
+    }
+    return fallback;
+  }
+  if (err && typeof err === 'object') {
+    const record = err as Record<string, unknown>;
+    const candidate =
+      pickStringValue(record.error) ||
+      pickStringValue(record.message) ||
+      pickStringValue(record.detail);
+    if (candidate) return candidate;
+  }
+  return fallback;
+}
+
+function normalizeTimeSlotsPayload(payload: unknown): TimeSlotAvailability[] | null {
+  let rawArray: unknown[] | null = null;
+
+  if (Array.isArray(payload)) {
+    rawArray = payload;
+  } else if (payload && typeof payload === 'object') {
+    const root = payload as Record<string, unknown>;
+    const nestedData =
+      root.data && typeof root.data === 'object' && !Array.isArray(root.data)
+        ? (root.data as Record<string, unknown>)
+        : null;
+
+    if (Array.isArray(root.slots)) {
+      rawArray = root.slots;
+    } else if (Array.isArray(root.availableSlots)) {
+      rawArray = root.availableSlots;
+    } else if (Array.isArray(root.data)) {
+      rawArray = root.data;
+    } else if (nestedData && Array.isArray(nestedData.slots)) {
+      rawArray = nestedData.slots;
+    } else if (nestedData && Array.isArray(nestedData.availableSlots)) {
+      rawArray = nestedData.availableSlots;
+    }
+  }
+
+  if (!rawArray) return null;
+
+  const normalized: TimeSlotAvailability[] = [];
+  for (let i = 0; i < rawArray.length; i += 1) {
+    const entry = rawArray[i];
+    if (typeof entry === 'string') {
+      const clean = entry.trim();
+      if (clean && clean !== '[object Object]') {
+        normalized.push({
+          id: clean,
+          slot: clean,
+          label: clean,
+          available: true,
+        });
+      }
+      continue;
+    }
+
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      continue;
+    }
+
+    const obj = entry as Record<string, unknown>;
+    const startTime = pickStringValue(obj.startTime) || pickStringValue(obj.start);
+    const endTime = pickStringValue(obj.endTime) || pickStringValue(obj.end);
+    const explicitSlot =
+      pickStringValue(obj.slot) ||
+      startTime ||
+      pickStringValue(obj.time) ||
+      pickStringValue(obj.value) ||
+      pickStringValue(obj.label);
+    const explicitLabel =
+      pickStringValue(obj.label) ||
+      (startTime && endTime ? `${startTime} – ${endTime}` : startTime) ||
+      explicitSlot;
+    const slotId = pickStringValue(obj.id) || explicitSlot || `slot-${i}`;
+
+    if (!explicitSlot || !explicitLabel) {
+      continue;
+    }
+
+    let available = true;
+    if (typeof obj.available === 'boolean') {
+      available = obj.available;
+    } else if (typeof obj.isAvailable === 'boolean') {
+      available = obj.isAvailable;
+    } else if (typeof obj.booked === 'boolean') {
+      available = !obj.booked;
+    } else if (typeof obj.isBooked === 'boolean') {
+      available = !obj.isBooked;
+    } else if (typeof obj.status === 'string') {
+      const st = obj.status.trim().toLowerCase();
+      if (st === 'booked' || st === 'reserved' || st === 'unavailable') {
+        available = false;
+      }
+    }
+
+    normalized.push({
+      id: slotId,
+      slot: explicitSlot,
+      label: explicitLabel,
+      startTime: startTime || undefined,
+      endTime: endTime || undefined,
+      available,
+    });
+  }
+
+  return normalized;
+}
+
 function getTodayIso(): string {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: STUDIO_TIMEZONE,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(new Date());
+    const y = parts.find((p) => p.type === 'year')?.value;
+    const m = parts.find((p) => p.type === 'month')?.value;
+    const d = parts.find((p) => p.type === 'day')?.value;
+    if (y && m && d) return `${y}-${m}-${d}`;
+  } catch {
+    // Fallback below if Intl timeZone unsupported
+  }
   const now = new Date();
   const y = now.getFullYear();
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+function formatKolkataDate(isoDate: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return isoDate;
+  try {
+    const [y, m, d] = isoDate.split('-').map(Number);
+    const utcMidday = new Date(Date.UTC(y, m - 1, d, 6, 30, 0));
+    return new Intl.DateTimeFormat('en-IN', {
+      timeZone: STUDIO_TIMEZONE,
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    }).format(utcMidday);
+  } catch {
+    return isoDate;
+  }
 }
 
 function copyTextReliably(text: string): boolean {
@@ -104,7 +280,7 @@ export const BookingSection: React.FC<BookingSectionProps> = ({
   const [vehicleBrand, setVehicleBrand] = useState('');
   const [vehicleModel, setVehicleModel] = useState('');
   const [preferredDate, setPreferredDate] = useState(getTodayIso());
-  const [timeSlot, setTimeSlot] = useState('09:00 AM');
+  const [timeSlot, setTimeSlot] = useState('');
   const [customerName, setCustomerName] = useState('');
   const [phone, setPhone] = useState('');
   const [registrationNumber, setRegistrationNumber] = useState('');
@@ -115,9 +291,10 @@ export const BookingSection: React.FC<BookingSectionProps> = ({
     'Gmail',
   ]);
 
-  const [slots, setSlots] = useState<TimeSlotAvailability[]>(DEFAULT_STUDIO_SLOTS);
-  const [slotsLoading, setSlotsLoading] = useState(false);
+  const [slots, setSlots] = useState<TimeSlotAvailability[]>([]);
+  const [slotsLoading, setSlotsLoading] = useState(true);
   const [slotsError, setSlotsError] = useState<string | null>(null);
+  const [slotsRefreshCount, setSlotsRefreshCount] = useState(0);
 
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -134,9 +311,16 @@ export const BookingSection: React.FC<BookingSectionProps> = ({
     if (preselectedVehicleType) setVehicleType(preselectedVehicleType);
   }, [preselectedVehicleType]);
 
-  // Fetch real-time slot availability for the selected date
+  // Fetch real-time slot availability for the selected date (Asia/Kolkata)
   useEffect(() => {
-    if (!preferredDate || !/^\d{4}-\d{2}-\d{2}$/.test(preferredDate)) return;
+    if (!preferredDate || !/^\d{4}-\d{2}-\d{2}$/.test(preferredDate)) {
+      setSlots([]);
+      setTimeSlot('');
+      setSlotsLoading(false);
+      setSlotsError('Please select a valid appointment date.');
+      return;
+    }
+
     let cancelled = false;
     setSlotsLoading(true);
     setSlotsError(null);
@@ -145,45 +329,41 @@ export const BookingSection: React.FC<BookingSectionProps> = ({
       headers: { Accept: 'application/json' },
     })
       .then(async (res) => {
-        const data = await safeReadJson<{
-          date?: string;
-          slots?: TimeSlotAvailability[];
-          error?: string;
-        }>(res);
-        if (!data || !Array.isArray(data.slots)) {
-          if (!res.ok && data?.error) {
-            throw new Error(data.error);
-          }
-          // Non-JSON or transient proxy response: keep default studio slots usable
-          return { date: preferredDate, slots: DEFAULT_STUDIO_SLOTS };
-        }
+        const data = await safeReadJson<Record<string, unknown>>(res);
         if (!res.ok) {
-          throw new Error(data.error || 'Could not load slot availability.');
-        }
-        return { date: data.date || preferredDate, slots: data.slots };
-      })
-      .then((data) => {
-        if (cancelled) return;
-        setSlots(data.slots);
-        setTimeSlot((prevSlot) => {
-          const currentStillFree = data.slots.some(
-            (s) => s.slot === prevSlot && s.available
+          throw new Error(
+            toSafeErrorMessage(
+              data?.error ?? data,
+              'Could not load available time slots. Please try again.'
+            )
           );
+        }
+        const normalized = normalizeTimeSlotsPayload(data);
+        if (!normalized) {
+          throw new Error('Received invalid slot availability data from studio server.');
+        }
+        return normalized;
+      })
+      .then((normalizedSlots) => {
+        if (cancelled) return;
+        setSlots(normalizedSlots);
+        const freeSlots = normalizedSlots.filter((s) => s.available);
+        setTimeSlot((prevSlot) => {
+          const currentStillFree = freeSlots.some((s) => s.slot === prevSlot);
           if (currentStillFree) return prevSlot;
-          const firstAvailable = data.slots.find((s) => s.available);
-          return firstAvailable ? firstAvailable.slot : '';
+          return freeSlots[0] ? freeSlots[0].slot : '';
         });
       })
       .catch((err: unknown) => {
         if (cancelled) return;
-        // Fallback cleanly to default slots rather than exposing raw browser parse errors
-        setSlots(DEFAULT_STUDIO_SLOTS);
-        const msg = err instanceof Error ? err.message : '';
-        if (msg && !/pattern|json|token|unexpected/i.test(msg)) {
-          setSlotsError(msg);
-        } else {
-          setSlotsError(null);
-        }
+        setSlots([]);
+        setTimeSlot('');
+        setSlotsError(
+          toSafeErrorMessage(
+            err,
+            'Unable to fetch available time slots right now. Please tap Retry.'
+          )
+        );
       })
       .finally(() => {
         if (!cancelled) setSlotsLoading(false);
@@ -192,7 +372,10 @@ export const BookingSection: React.FC<BookingSectionProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [preferredDate, confirmedBooking]);
+  }, [preferredDate, confirmedBooking, slotsRefreshCount]);
+
+  const availableSlots = slots.filter((s) => s.available);
+  const selectedSlotObj = availableSlots.find((s) => s.slot === timeSlot) ?? null;
 
   const selectedService =
     SERVICES.find((s) => s.id === serviceId) ?? SERVICES[0];
@@ -222,11 +405,11 @@ export const BookingSection: React.FC<BookingSectionProps> = ({
       setFormError('Please enter your vehicle model.');
       return;
     }
-    if (!preferredDate) {
+    if (!preferredDate || !/^\d{4}-\d{2}-\d{2}$/.test(preferredDate)) {
       setFormError('Please select your preferred appointment date.');
       return;
     }
-    if (!timeSlot) {
+    if (!selectedSlotObj) {
       setFormError('Please choose an available studio time slot.');
       return;
     }
@@ -255,7 +438,8 @@ export const BookingSection: React.FC<BookingSectionProps> = ({
           vehicleBrand: vehicleBrand.trim(),
           vehicleModel: vehicleModel.trim(),
           preferredDate,
-          timeSlot,
+          slotId: selectedSlotObj.id,
+          timeSlot: selectedSlotObj.slot,
           customerName: customerName.trim(),
           phone: phone.trim(),
           registrationNumber: registrationNumber.trim(),
@@ -267,24 +451,26 @@ export const BookingSection: React.FC<BookingSectionProps> = ({
       const payload = await safeReadJson<{
         booking?: BookingRecord;
         emailSent?: boolean;
-        error?: string;
+        error?: unknown;
       }>(response);
 
       if (!response.ok || !payload?.booking) {
         throw new Error(
-          payload?.error ||
+          toSafeErrorMessage(
+            payload?.error,
             'Unable to reach the studio booking server right now. Please try again or contact us on WhatsApp or Gmail.'
+          )
         );
       }
 
       setConfirmedBooking(payload.booking);
       setEmailAutoSent(Boolean(payload.emailSent));
     } catch (err: unknown) {
-      const rawMsg = err instanceof Error ? err.message : '';
       setFormError(
-        rawMsg && !/pattern|json|token|unexpected/i.test(rawMsg)
-          ? rawMsg
-          : 'Unable to save booking right now. Please try again or contact us on WhatsApp.'
+        toSafeErrorMessage(
+          err,
+          'Unable to save booking right now. Please try again or contact us on WhatsApp.'
+        )
       );
     } finally {
       setSubmitting(false);
@@ -303,12 +489,16 @@ export const BookingSection: React.FC<BookingSectionProps> = ({
     setInstagramCopied(false);
   };
 
+  const formattedBookingDate = confirmedBooking
+    ? formatKolkataDate(confirmedBooking.preferredDate)
+    : '';
+
   const bookingSummaryText = confirmedBooking
     ? `Hello Guru Nanak Arts Jakhal,\n\nNew Detailing Studio Booking:\n- Reference: ${confirmedBooking.reference}\n- Service: ${confirmedBooking.serviceName}\n- Vehicle: ${confirmedBooking.vehicleType} - ${confirmedBooking.vehicleBrand} ${confirmedBooking.vehicleModel}${
         confirmedBooking.registrationNumber
           ? ` (${confirmedBooking.registrationNumber})`
           : ''
-      }\n- Date & Slot: ${confirmedBooking.preferredDate} at ${confirmedBooking.timeSlot}\n- Client Name: ${confirmedBooking.customerName}\n- Phone: ${confirmedBooking.phone}${
+      }\n- Date & Slot: ${formattedBookingDate} (${confirmedBooking.preferredDate}) at ${confirmedBooking.timeSlot} IST\n- Client Name: ${confirmedBooking.customerName}\n- Phone: ${confirmedBooking.phone}${
         confirmedBooking.notes ? `\n- Notes: ${confirmedBooking.notes}` : ''
       }\n\nPlease confirm my studio bay.`
     : '';
@@ -543,10 +733,10 @@ export const BookingSection: React.FC<BookingSectionProps> = ({
 
                     <div>
                       <dt className="text-[11px] uppercase tracking-[0.16em] text-[#F4F0E8]/50">
-                        Preferred Date &amp; Slot
+                        Preferred Date &amp; Slot (IST)
                       </dt>
                       <dd className="mt-1 text-sm font-medium text-[#D4AF37] tabular-nums">
-                        {confirmedBooking.preferredDate} · {confirmedBooking.timeSlot}
+                        {formattedBookingDate} · {confirmedBooking.timeSlot} IST
                       </dd>
                     </div>
 
@@ -845,41 +1035,70 @@ export const BookingSection: React.FC<BookingSectionProps> = ({
                     </div>
 
                     <div className="min-w-0 sm:col-span-7">
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-2">
                         <span className="flex items-center gap-1.5 text-xs uppercase tracking-[0.18em] text-[#C9A86A]">
                           <Clock className="h-3.5 w-3.5" />
                           <span>6. Available Time Slot *</span>
                         </span>
-                        {slotsLoading && (
-                          <span className="text-[11px] text-[#F4F0E8]/55">Checking bays...</span>
-                        )}
+                        <span className="text-[11px] text-[#F4F0E8]/50">IST (Asia/Kolkata)</span>
                       </div>
 
-                      {slotsError ? (
-                        <p className="mt-2 text-xs text-[#E31B23]">{slotsError}</p>
-                      ) : (
-                        <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
-                          {slots.map(({ slot, available }) => {
-                            const selected = timeSlot === slot && available;
-                            return (
-                              <button
-                                key={slot}
-                                type="button"
-                                disabled={!available || slotsLoading}
-                                onClick={() => setTimeSlot(slot)}
-                                className={`rounded-sm border px-3 py-2.5 text-xs font-medium tabular-nums whitespace-nowrap transition-colors ${
-                                  !available
-                                    ? 'border-white/5 bg-[#0A0A0A] text-[#F4F0E8]/25 line-through cursor-not-allowed'
-                                    : selected
-                                    ? 'border-[#D4AF37] bg-[#D4AF37] text-[#080808] font-semibold cursor-pointer'
-                                    : 'border-white/15 bg-[#0A0A0A] text-[#F4F0E8]/85 hover:border-[#D4AF37]/50 cursor-pointer'
-                                }`}
-                              >
-                                {slot}
-                              </button>
-                            );
-                          })}
+                      {slotsLoading ? (
+                        <div className="mt-2 flex items-center gap-2 rounded-sm border border-white/10 bg-[#0A0A0A] px-4 py-3 text-xs text-[#F4F0E8]/75">
+                          <Loader2 className="h-3.5 w-3.5 animate-spin text-[#D4AF37]" />
+                          <span>Loading available slots…</span>
                         </div>
+                      ) : slotsError ? (
+                        <div className="mt-2 flex flex-wrap items-center justify-between gap-3 rounded-sm border border-[#E31B23]/40 bg-[#B51220]/10 px-3.5 py-2.5">
+                          <p className="text-xs text-[#E31B23]">{slotsError}</p>
+                          <button
+                            type="button"
+                            onClick={() => setSlotsRefreshCount((c) => c + 1)}
+                            className="rounded-sm border border-[#D4AF37]/40 px-2.5 py-1 text-[11px] font-medium uppercase tracking-[0.12em] text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#080808] cursor-pointer"
+                          >
+                            Retry
+                          </button>
+                        </div>
+                      ) : availableSlots.length === 0 ? (
+                        <div className="mt-2 rounded-sm border border-white/10 bg-[#0A0A0A] px-4 py-3 text-xs text-[#F4F0E8]/75">
+                          No available slots for this date. Please select another date.
+                        </div>
+                      ) : (
+                        <>
+                          <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                            {availableSlots.map((slotObj) => {
+                              const selected = timeSlot === slotObj.slot;
+                              const displayText =
+                                typeof slotObj.label === 'string'
+                                  ? slotObj.label
+                                  : String(slotObj.slot);
+                              return (
+                                <button
+                                  key={slotObj.id}
+                                  type="button"
+                                  onClick={() => setTimeSlot(slotObj.slot)}
+                                  aria-pressed={selected}
+                                  className={`rounded-sm border px-3 py-2.5 text-xs font-medium tabular-nums whitespace-nowrap transition-colors cursor-pointer ${
+                                    selected
+                                      ? 'border-[#D4AF37] bg-[#D4AF37] text-[#080808] font-semibold'
+                                      : 'border-white/15 bg-[#0A0A0A] text-[#F4F0E8]/85 hover:border-[#D4AF37]/50'
+                                  }`}
+                                >
+                                  {displayText}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          {selectedSlotObj && (
+                            <p className="mt-2 text-[11px] text-[#F4F0E8]/55 tabular-nums">
+                              {selectedSlotObj.startTime &&
+                              selectedSlotObj.endTime &&
+                              selectedSlotObj.startTime !== selectedSlotObj.endTime
+                                ? `Selected studio window: ${selectedSlotObj.startTime} – ${selectedSlotObj.endTime} IST`
+                                : `Selected studio slot: ${selectedSlotObj.label} IST (studio hours: 9:00 AM – 8:00 PM)`}
+                            </p>
+                          )}
+                        </>
                       )}
                     </div>
                   </div>
