@@ -30,6 +30,25 @@ const ALL_CHANNELS: { id: DeliveryChannel; label: string; sub: string }[] = [
   { id: 'Gmail', label: 'Gmail', sub: STUDIO_INFO.studioEmail },
 ];
 
+const DEFAULT_STUDIO_SLOTS: TimeSlotAvailability[] = [
+  { slot: '09:00 AM', available: true },
+  { slot: '11:00 AM', available: true },
+  { slot: '01:00 PM', available: true },
+  { slot: '03:00 PM', available: true },
+  { slot: '05:00 PM', available: true },
+  { slot: '06:30 PM', available: true },
+];
+
+async function safeReadJson<T>(res: Response): Promise<T | null> {
+  try {
+    const text = await res.text();
+    if (!text) return null;
+    return JSON.parse(text) as T;
+  } catch {
+    return null;
+  }
+}
+
 function getTodayIso(): string {
   const now = new Date();
   const y = now.getFullYear();
@@ -85,7 +104,7 @@ export const BookingSection: React.FC<BookingSectionProps> = ({
   const [vehicleBrand, setVehicleBrand] = useState('');
   const [vehicleModel, setVehicleModel] = useState('');
   const [preferredDate, setPreferredDate] = useState(getTodayIso());
-  const [timeSlot, setTimeSlot] = useState('');
+  const [timeSlot, setTimeSlot] = useState('09:00 AM');
   const [customerName, setCustomerName] = useState('');
   const [phone, setPhone] = useState('');
   const [registrationNumber, setRegistrationNumber] = useState('');
@@ -96,7 +115,7 @@ export const BookingSection: React.FC<BookingSectionProps> = ({
     'Gmail',
   ]);
 
-  const [slots, setSlots] = useState<TimeSlotAvailability[]>([]);
+  const [slots, setSlots] = useState<TimeSlotAvailability[]>(DEFAULT_STUDIO_SLOTS);
   const [slotsLoading, setSlotsLoading] = useState(false);
   const [slotsError, setSlotsError] = useState<string | null>(null);
 
@@ -117,31 +136,54 @@ export const BookingSection: React.FC<BookingSectionProps> = ({
 
   // Fetch real-time slot availability for the selected date
   useEffect(() => {
-    if (!preferredDate) return;
+    if (!preferredDate || !/^\d{4}-\d{2}-\d{2}$/.test(preferredDate)) return;
     let cancelled = false;
     setSlotsLoading(true);
     setSlotsError(null);
 
-    fetch(`/api/bookings/availability?date=${encodeURIComponent(preferredDate)}`)
+    fetch(`/api/bookings/availability?date=${encodeURIComponent(preferredDate)}`, {
+      headers: { Accept: 'application/json' },
+    })
       .then(async (res) => {
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Could not load slot availability.');
-        return data as { date: string; slots: TimeSlotAvailability[] };
+        const data = await safeReadJson<{
+          date?: string;
+          slots?: TimeSlotAvailability[];
+          error?: string;
+        }>(res);
+        if (!data || !Array.isArray(data.slots)) {
+          if (!res.ok && data?.error) {
+            throw new Error(data.error);
+          }
+          // Non-JSON or transient proxy response: keep default studio slots usable
+          return { date: preferredDate, slots: DEFAULT_STUDIO_SLOTS };
+        }
+        if (!res.ok) {
+          throw new Error(data.error || 'Could not load slot availability.');
+        }
+        return { date: data.date || preferredDate, slots: data.slots };
       })
       .then((data) => {
         if (cancelled) return;
         setSlots(data.slots);
-        const currentStillFree = data.slots.some(
-          (s) => s.slot === timeSlot && s.available
-        );
-        if (!currentStillFree) {
+        setTimeSlot((prevSlot) => {
+          const currentStillFree = data.slots.some(
+            (s) => s.slot === prevSlot && s.available
+          );
+          if (currentStillFree) return prevSlot;
           const firstAvailable = data.slots.find((s) => s.available);
-          setTimeSlot(firstAvailable ? firstAvailable.slot : '');
-        }
+          return firstAvailable ? firstAvailable.slot : '';
+        });
       })
       .catch((err: unknown) => {
         if (cancelled) return;
-        setSlotsError(err instanceof Error ? err.message : 'Unable to fetch time slots.');
+        // Fallback cleanly to default slots rather than exposing raw browser parse errors
+        setSlots(DEFAULT_STUDIO_SLOTS);
+        const msg = err instanceof Error ? err.message : '';
+        if (msg && !/pattern|json|token|unexpected/i.test(msg)) {
+          setSlotsError(msg);
+        } else {
+          setSlotsError(null);
+        }
       })
       .finally(() => {
         if (!cancelled) setSlotsLoading(false);
@@ -202,7 +244,10 @@ export const BookingSection: React.FC<BookingSectionProps> = ({
     try {
       const response = await fetch('/api/bookings', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
         body: JSON.stringify({
           serviceId: selectedService.id,
           serviceName: selectedService.title,
@@ -219,18 +264,27 @@ export const BookingSection: React.FC<BookingSectionProps> = ({
         }),
       });
 
-      const payload = await response.json();
-      if (!response.ok) {
-        throw new Error(payload.error || 'Could not confirm your booking.');
+      const payload = await safeReadJson<{
+        booking?: BookingRecord;
+        emailSent?: boolean;
+        error?: string;
+      }>(response);
+
+      if (!response.ok || !payload?.booking) {
+        throw new Error(
+          payload?.error ||
+            'Unable to reach the studio booking server right now. Please try again or contact us on WhatsApp or Gmail.'
+        );
       }
 
-      setConfirmedBooking(payload.booking as BookingRecord);
+      setConfirmedBooking(payload.booking);
       setEmailAutoSent(Boolean(payload.emailSent));
     } catch (err: unknown) {
+      const rawMsg = err instanceof Error ? err.message : '';
       setFormError(
-        err instanceof Error
-          ? err.message
-          : 'Unable to save booking. Please try again or contact us on WhatsApp.'
+        rawMsg && !/pattern|json|token|unexpected/i.test(rawMsg)
+          ? rawMsg
+          : 'Unable to save booking right now. Please try again or contact us on WhatsApp.'
       );
     } finally {
       setSubmitting(false);
@@ -308,10 +362,11 @@ export const BookingSection: React.FC<BookingSectionProps> = ({
     if (!confirmedBooking || emailAutoSent) return;
     fetch(`/api/bookings/${encodeURIComponent(confirmedBooking.reference)}/email`, {
       method: 'POST',
+      headers: { Accept: 'application/json' },
     })
-      .then((r) => r.json())
-      .then((d: { emailSent?: boolean }) => {
-        if (d.emailSent) setEmailAutoSent(true);
+      .then((r) => safeReadJson<{ emailSent?: boolean }>(r))
+      .then((d) => {
+        if (d?.emailSent) setEmailAutoSent(true);
       })
       .catch(() => {});
   };

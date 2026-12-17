@@ -53,15 +53,28 @@ export const ContactSection: React.FC = () => {
           message: message.trim(),
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Could not send inquiry.');
-      setSubmittedRef(data.inquiry.reference as string);
+      const rawText = await res.text();
+      let data: { inquiry?: { reference?: string }; error?: string } | null = null;
+      try {
+        data = rawText ? JSON.parse(rawText) : null;
+      } catch {
+        data = null;
+      }
+      if (!res.ok || !data?.inquiry?.reference) {
+        throw new Error(data?.error || 'Could not send inquiry. Please call or WhatsApp 9992763828.');
+      }
+      setSubmittedRef(data.inquiry.reference);
       setName('');
       setPhone('');
       setVehicle('');
       setMessage('');
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Unable to submit inquiry.');
+      const msg = err instanceof Error ? err.message : '';
+      setError(
+        msg && !/pattern|json|token|unexpected/i.test(msg)
+          ? msg
+          : 'Unable to submit inquiry right now. Please call or WhatsApp 9992763828.'
+      );
     } finally {
       setSubmitting(false);
     }
