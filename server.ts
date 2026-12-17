@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
+import nodemailer from 'nodemailer';
 
 dotenv.config();
 
@@ -13,10 +14,11 @@ const INQUIRIES_FILE = path.join(DATA_DIR, 'inquiries.json');
 
 const STUDIO_TIME_SLOTS = [
   '09:00 AM',
-  '10:30 AM',
-  '12:00 PM',
-  '02:00 PM',
-  '03:30 PM',
+  '11:00 AM',
+  '01:00 PM',
+  '03:00 PM',
+  '05:00 PM',
+  '06:30 PM',
 ] as const;
 
 interface StoredBooking {
@@ -32,6 +34,7 @@ interface StoredBooking {
   phone: string;
   registrationNumber: string;
   notes: string;
+  preferredChannels: ('WhatsApp' | 'Instagram' | 'Gmail')[];
   status: 'Confirmed';
   createdAt: string;
 }
@@ -97,6 +100,76 @@ function generateReference(prefix: string): string {
   return `${prefix}-${code}`;
 }
 
+const DEFAULT_STUDIO_EMAIL = 'avtarkoure99927@gmail.com';
+
+async function sendBookingEmailToStudio(booking: StoredBooking): Promise<boolean> {
+  const rawUser = process.env.SMTP_USER?.trim() ?? '';
+  const rawPass = process.env.SMTP_APP_PASSWORD?.trim() ?? '';
+  // Strip accidental spaces/hyphens copied from Google's 4x4 App Password display
+  const smtpPass = rawPass.replace(/\s+/g, '');
+
+  if (
+    !rawUser ||
+    !smtpPass ||
+    rawUser.startsWith('MY_') ||
+    smtpPass.startsWith('MY_') ||
+    !rawUser.includes('@')
+  ) {
+    return false;
+  }
+
+  const recipient = process.env.STUDIO_NOTIFICATION_EMAIL?.trim() || DEFAULT_STUDIO_EMAIL;
+  const transporter = nodemailer.createTransport({
+    host: 'smtp.gmail.com',
+    port: 465,
+    secure: true,
+    auth: {
+      user: rawUser,
+      pass: smtpPass,
+    },
+  });
+
+  const subject = `New Studio Booking ${booking.reference} — ${booking.vehicleBrand} ${booking.vehicleModel}`;
+  const textBody = [
+    'Guru Nanak Arts Jakhal — New Detailing Studio Booking',
+    `Reference: ${booking.reference}`,
+    `Service: ${booking.serviceName}`,
+    `Vehicle: ${booking.vehicleType} — ${booking.vehicleBrand} ${booking.vehicleModel}`,
+    `Registration: ${booking.registrationNumber || 'Not provided'}`,
+    `Preferred Date: ${booking.preferredDate}`,
+    `Time Slot: ${booking.timeSlot}`,
+    `Customer Name: ${booking.customerName}`,
+    `Phone: ${booking.phone}`,
+    `Selected Channels: ${booking.preferredChannels.join(', ')}`,
+    `Notes: ${booking.notes || 'None'}`,
+  ].join('\n');
+
+  try {
+    await transporter.sendMail({
+      from: `"Guru Nanak Arts Jakhal" <${rawUser}>`,
+      to: recipient,
+      subject,
+      text: textBody,
+    });
+    return true;
+  } catch (err: unknown) {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code)
+        : '';
+    if (code === 'EAUTH') {
+      console.warn(
+        'SMTP auto-email skipped: Gmail rejected SMTP_USER / SMTP_APP_PASSWORD (use a 16-character Google App Password with 2-Step Verification enabled). Booking saved normally.'
+      );
+    } else {
+      console.warn(
+        'SMTP auto-email unavailable; booking saved and client fallback links active.'
+      );
+    }
+    return false;
+  }
+}
+
 async function startServer(): Promise<void> {
   const app = express();
   app.use(express.json({ limit: '100kb' }));
@@ -145,6 +218,21 @@ async function startServer(): Promise<void> {
       const phone = normalizePhone(body.phone);
       const registrationNumber = sanitizeText(body.registrationNumber, 24).toUpperCase();
       const notes = sanitizeText(body.notes, 500);
+      const allowedChannels = ['WhatsApp', 'Instagram', 'Gmail'] as const;
+      const rawChannels: unknown[] = Array.isArray(body.preferredChannels)
+        ? body.preferredChannels
+        : ['WhatsApp', 'Instagram', 'Gmail'];
+      const preferredChannels = Array.from(
+        new Set(
+          rawChannels.filter((c): c is (typeof allowedChannels)[number] =>
+            typeof c === 'string' &&
+            (allowedChannels as readonly string[]).includes(c)
+          )
+        )
+      );
+      if (preferredChannels.length === 0) {
+        preferredChannels.push('WhatsApp');
+      }
 
       if (!serviceId || !serviceName) {
         res.status(400).json({ error: 'Please select a detailing service.' });
@@ -170,7 +258,7 @@ async function startServer(): Promise<void> {
       }
 
       if (!STUDIO_TIME_SLOTS.includes(timeSlot as (typeof STUDIO_TIME_SLOTS)[number])) {
-        res.status(400).json({ error: 'Please select a valid studio appointment slot (9:00 AM – 5:00 PM).' });
+        res.status(400).json({ error: 'Please select a valid studio appointment slot (9:00 AM – 8:00 PM).' });
         return;
       }
 
@@ -215,6 +303,7 @@ async function startServer(): Promise<void> {
         phone,
         registrationNumber,
         notes,
+        preferredChannels,
         status: 'Confirmed',
         createdAt: new Date().toISOString(),
       };
@@ -222,9 +311,28 @@ async function startServer(): Promise<void> {
       existing.push(newBooking);
       await writeJsonArray(BOOKINGS_FILE, existing);
 
-      res.status(201).json({ booking: newBooking });
+      const emailSent = await sendBookingEmailToStudio(newBooking);
+
+      res.status(201).json({ booking: newBooking, emailSent });
     } catch {
       res.status(500).json({ error: 'Unable to save your booking right now. Please try again or reach us on WhatsApp.' });
+    }
+  });
+
+  app.post('/api/bookings/:reference/email', async (req, res) => {
+    try {
+      const reference = sanitizeText(req.params.reference, 20).toUpperCase();
+      const bookings = await readJsonArray<StoredBooking>(BOOKINGS_FILE);
+      const found = bookings.find((b) => b.reference === reference);
+      if (!found) {
+        res.status(404).json({ error: 'Booking reference not found.' });
+        return;
+      }
+
+      const emailSent = await sendBookingEmailToStudio(found);
+      res.json({ emailSent });
+    } catch {
+      res.status(500).json({ error: 'Unable to dispatch booking email.' });
     }
   });
 

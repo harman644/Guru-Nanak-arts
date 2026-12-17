@@ -10,9 +10,9 @@ interface PaintProtectionSectionProps {
 const PROTECTION_SYSTEMS = [
   {
     icon: Shield,
-    title: 'Gloss & Matte PPF',
+    title: 'Exterior & Interior Precut PPF',
     detail:
-      'Full-body or partial transparent urethane armor protecting bonnets, bumpers, fenders, and motorcycle tanks against stone impacts and road debris.',
+      'Full-body or partial Gloss & Matte exterior PPF plus plotter-cut Interior Precut PPF safeguarding piano-black consoles, touchscreens, and motorcycle tanks against chips and micro-scuffs.',
   },
   {
     icon: Sparkles,

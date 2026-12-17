@@ -7,13 +7,17 @@ export const STUDIO_INFO = {
   phoneDisplay: '+91 99927 63828',
   phoneRaw: '9992763828',
   whatsappNumber: '919992763828',
-  hours: '9:00 AM – 5:00 PM',
-  address: 'Guru Nanak Arts Shop, Near Vishkarma Mandir, Jakhal Mandi, Haryana, India',
+  hours: '9:00 AM – 8:00 PM',
+  address: 'Guru Nanak Arts Shop, Jakhal-Moonak Road, Near Vishkarma Mandir, Jakhal Mandi, Haryana 125133, India',
   shortAddress: 'Near Vishkarma Mandir, Jakhal Mandi, Haryana',
   instagramHandle: 'gn_arts_jakhal',
   instagramUrl: 'https://www.instagram.com/gn_arts_jakhal/',
+  instagramDmUrl: 'https://ig.me/m/gn_arts_jakhal',
+  studioEmail: 'avtarkoure99927@gmail.com',
+  appleMapsUrl: 'https://maps.apple/p/Jc.pB._q3XCRAG',
+  coordinates: { lat: 29.804557, lng: 75.829278 },
   directionsUrl:
-    'https://www.google.com/maps/dir/?api=1&destination=Guru+Nanak+Arts+Near+Vishkarma+Mandir+Jakhal+Mandi+Haryana+India',
+    'https://www.google.com/maps/dir/?api=1&destination=29.804557,75.829278',
   logoSrc: '/assets/aistudio/IMG_2785_c587359f.png',
 };
 
@@ -149,6 +153,31 @@ export const SERVICES: ServiceOffering[] = [
     vehicleType: 'Both',
     image: STUDIO_IMAGES.paintCorrection,
     imageAlt: 'Mirror-gloss black fender showcasing seamless transparent paint protection finish',
+  },
+  {
+    id: 'ppf-interior-precut',
+    categoryId: 'ppf',
+    categoryLabel: 'Paint Protection Film (PPF)',
+    title: 'Interior Precut PPF',
+    subtitle: 'Piano Black Trim · Infotainment Screens · Center Console',
+    description:
+      'Model-specific computer-plotted transparent film engineered for delicate piano-black consoles, touchscreen displays, instrument clusters, and interior trim—preventing scuffs and swirl marks without blade contact inside your cabin.',
+    highlights: [
+      'Precision Plotter-Cut Cabin Templates',
+      'Zero Blade-On-Trim Contact Inside Vehicle',
+      'Infotainment, Gauge Cluster & Gloss Console Coverage',
+      'Available in Crystal Gloss & Anti-Glare Satin Finish',
+    ],
+    processSteps: [
+      '01. Cabin Inspection & Trim Mapping — Identify high-touch piano black panels, screens, and switchgear for exact model-year plotter patterns.',
+      '02. Computerized Precut Plotting — Cut exact vehicle-specific film templates on our studio plotter beforehand, eliminating razor blades inside the cabin.',
+      '03. Anti-Static Cabin Prep — Gentle interior-safe degreasing and dust removal across touchscreens, bezels, and gloss console trim.',
+      '04. Precision Wet Alignment — Float and align every precut piece edge-to-edge around buttons, dials, and display corners.',
+      '05. Soft Squeegee Extraction & Clarity Check — Evacuate moisture with non-marring interior squeegees and inspect bubble-free optical clarity.',
+    ],
+    vehicleType: 'Car',
+    image: STUDIO_IMAGES.interiorLeather,
+    imageAlt: 'Luxury vehicle interior dashboard, center console, and infotainment trim protected with Interior Precut PPF',
   },
   {
     id: 'ceramic-coating-signature',
@@ -339,6 +368,6 @@ export const STUDIO_FAQS = [
   {
     question: 'What are your studio hours and how far ahead should I book?',
     answer:
-      'We are open daily from 9:00 AM to 5:00 PM near Vishkarma Mandir, Jakhal Mandi. Reserving a slot online or via WhatsApp ensures a dedicated bay is ready upon your arrival.',
+      'We are open daily from 9:00 AM to 8:00 PM near Vishkarma Mandir, Jakhal Mandi. Reserving a slot online, on WhatsApp, or via Instagram ensures a dedicated bay is ready upon your arrival.',
   },
 ];

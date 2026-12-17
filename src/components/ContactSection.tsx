@@ -4,6 +4,7 @@ import {
   Clock,
   Instagram,
   Loader2,
+  Mail,
   MapPin,
   MessageCircle,
   Navigation,
@@ -126,12 +127,22 @@ export const ContactSection: React.FC = () => {
                 className="inline-flex items-center gap-2 rounded-sm bg-[#D4AF37] px-5 py-3 text-xs font-semibold uppercase tracking-[0.15em] text-[#080808] transition-colors hover:bg-[#C9A86A]"
               >
                 <Navigation className="h-4 w-4" />
-                <span>Get Directions</span>
+                <span>Google Directions</span>
+              </a>
+
+              <a
+                href={STUDIO_INFO.appleMapsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 rounded-sm border border-[#D4AF37]/45 px-5 py-3 text-xs font-semibold uppercase tracking-[0.15em] text-[#F4F0E8] transition-colors hover:border-[#D4AF37] hover:text-[#D4AF37]"
+              >
+                <MapPin className="h-4 w-4 text-[#D4AF37]" />
+                <span>Apple Maps</span>
               </a>
 
               <a
                 href={`tel:${STUDIO_INFO.phoneRaw}`}
-                className="inline-flex items-center gap-2 rounded-sm border border-[#D4AF37]/45 px-5 py-3 text-xs font-semibold uppercase tracking-[0.15em] text-[#F4F0E8] transition-colors hover:border-[#D4AF37] hover:text-[#D4AF37]"
+                className="inline-flex items-center gap-2 rounded-sm border border-white/15 px-5 py-3 text-xs font-medium uppercase tracking-[0.15em] text-[#F4F0E8] transition-colors hover:border-[#D4AF37] hover:text-[#D4AF37]"
               >
                 <Phone className="h-4 w-4 text-[#D4AF37]" />
                 <span className="tabular-nums">Call {STUDIO_INFO.phoneRaw}</span>
@@ -148,13 +159,23 @@ export const ContactSection: React.FC = () => {
               </a>
 
               <a
-                href={STUDIO_INFO.instagramUrl}
+                href={STUDIO_INFO.instagramDmUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-2 rounded-sm border border-white/15 px-5 py-3 text-xs font-medium uppercase tracking-[0.15em] text-[#F4F0E8]/90 transition-colors hover:border-[#D4AF37] hover:text-[#D4AF37]"
               >
                 <Instagram className="h-4 w-4 text-[#D4AF37]" />
-                <span>@{STUDIO_INFO.instagramHandle}</span>
+                <span>Book on Insta</span>
+              </a>
+
+              <a
+                href={`mailto:${STUDIO_INFO.studioEmail}?subject=${encodeURIComponent(
+                  'Studio Inquiry — Guru Nanak Arts Jakhal'
+                )}`}
+                className="inline-flex items-center gap-2 rounded-sm border border-white/15 px-5 py-3 text-xs font-medium uppercase tracking-[0.15em] text-[#F4F0E8]/90 transition-colors hover:border-[#D4AF37] hover:text-[#D4AF37]"
+              >
+                <Mail className="h-4 w-4 text-[#D4AF37]" />
+                <span>Gmail</span>
               </a>
             </div>
           </div>

@@ -147,7 +147,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onBookClick }) => {
                 Book Your Slot
               </button>
               <p className="text-center text-xs tracking-[0.12em] text-[#F4F0E8]/60">
-                Near Vishkarma Mandir, Jakhal Mandi · 9:00 AM – 5:00 PM
+                Near Vishkarma Mandir, Jakhal Mandi · 9:00 AM – 8:00 PM
               </p>
             </div>
           </motion.div>

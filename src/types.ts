@@ -14,6 +14,7 @@ export interface ServiceOffering {
   subtitle: string;
   description: string;
   highlights: string[];
+  processSteps?: string[];
   vehicleType: 'Car' | 'Bike' | 'Both';
   image: string;
   imageAlt: string;
@@ -29,6 +30,8 @@ export interface GalleryItem {
   aspect: 'tall' | 'wide' | 'square';
 }
 
+export type DeliveryChannel = 'WhatsApp' | 'Instagram' | 'Gmail';
+
 export interface BookingRecord {
   reference: string;
   serviceId: string;
@@ -42,6 +45,7 @@ export interface BookingRecord {
   phone: string;
   registrationNumber: string;
   notes: string;
+  preferredChannels: DeliveryChannel[];
   status: 'Confirmed';
   createdAt: string;
 }

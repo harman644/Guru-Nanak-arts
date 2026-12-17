@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowUpRight, Check, MessageCircle, X } from 'lucide-react';
+import { ArrowUpRight, Check, Instagram, MessageCircle, X } from 'lucide-react';
 import { SERVICE_CATEGORIES, SERVICES, STUDIO_INFO } from '../data/studioData';
 import type { ServiceCategoryId, ServiceOffering } from '../types';
 
@@ -139,6 +139,19 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
                       </li>
                     ))}
                   </ul>
+
+                  {service.processSteps && service.processSteps.length > 0 && (
+                    <div className="mt-4 rounded-sm border border-[#D4AF37]/25 bg-[#0B0B0B] p-3.5">
+                      <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[#D4AF37]">
+                        5-Step Studio Processing
+                      </p>
+                      <ol className="mt-2 space-y-1.5 text-[11px] leading-relaxed text-[#F4F0E8]/75">
+                        {service.processSteps.map((step) => (
+                          <li key={step}>{step}</li>
+                        ))}
+                      </ol>
+                    </div>
+                  )}
                 </div>
 
                 {/* Card Actions */}
@@ -236,12 +249,27 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
                   </ul>
                 </div>
 
+                {selectedDetail.processSteps && selectedDetail.processSteps.length > 0 && (
+                  <div className="mt-4 rounded-sm border border-[#D4AF37]/30 bg-[#0A0A0A] p-5">
+                    <p className="text-xs uppercase tracking-[0.18em] text-[#D4AF37]">
+                      Studio Processing Workflow
+                    </p>
+                    <ol className="mt-3 space-y-2.5 text-xs sm:text-sm leading-relaxed text-[#F4F0E8]/80">
+                      {selectedDetail.processSteps.map((step) => (
+                        <li key={step} className="border-b border-white/5 pb-2 last:border-b-0 last:pb-0">
+                          {step}
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                )}
+
                 <p className="mt-5 text-xs leading-relaxed text-[#F4F0E8]/55">
                   Studio inspection and bespoke package quote are tailored after examining your vehicle’s
                   paintwork and dimensions at Guru Nanak Arts Jakhal.
                 </p>
 
-                <div className="mt-6 flex flex-col gap-3 sm:flex-row">
+                <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
                   <button
                     type="button"
                     onClick={() => {
@@ -249,7 +277,7 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
                       setSelectedDetail(null);
                       onSelectServiceForBooking(chosen);
                     }}
-                    className="flex-1 rounded-sm bg-[#D4AF37] px-6 py-3.5 text-xs font-semibold uppercase tracking-[0.16em] text-[#080808] transition-colors hover:bg-[#C9A86A] cursor-pointer"
+                    className="flex-1 inline-flex items-center justify-center rounded-sm bg-[#D4AF37] px-5 py-3.5 text-xs font-semibold uppercase tracking-[0.16em] text-[#080808] transition-colors hover:bg-[#C9A86A] cursor-pointer"
                   >
                     Book This Service
                   </button>
@@ -260,10 +288,20 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
                     )}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center justify-center gap-2 rounded-sm border border-[#D4AF37]/40 px-6 py-3.5 text-xs font-medium uppercase tracking-[0.16em] text-[#F4F0E8] transition-colors hover:border-[#D4AF37] hover:text-[#D4AF37]"
+                    className="inline-flex items-center justify-center gap-2 rounded-sm border border-[#D4AF37]/40 px-5 py-3.5 text-xs font-medium uppercase tracking-[0.16em] text-[#F4F0E8] transition-colors hover:border-[#D4AF37] hover:text-[#D4AF37]"
                   >
                     <MessageCircle className="h-4 w-4 text-[#D4AF37]" />
-                    <span>Ask on WhatsApp</span>
+                    <span>WhatsApp</span>
+                  </a>
+
+                  <a
+                    href={STUDIO_INFO.instagramDmUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center gap-2 rounded-sm border border-[#D4AF37]/40 px-5 py-3.5 text-xs font-medium uppercase tracking-[0.16em] text-[#F4F0E8] transition-colors hover:border-[#D4AF37] hover:text-[#D4AF37]"
+                  >
+                    <Instagram className="h-4 w-4 text-[#D4AF37]" />
+                    <span>Book on Insta</span>
                   </a>
                 </div>
               </div>

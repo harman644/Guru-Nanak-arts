@@ -1,5 +1,5 @@
 import React from 'react';
-import { Instagram, MapPin, MessageCircle, Phone } from 'lucide-react';
+import { Instagram, Mail, MapPin, MessageCircle, Phone } from 'lucide-react';
 import { SERVICE_CATEGORIES, STUDIO_INFO } from '../data/studioData';
 import { BrandEmblem } from './BrandEmblem';
 
@@ -103,7 +103,14 @@ export const Footer: React.FC = () => {
             <ul className="mt-4 space-y-3.5 text-sm text-[#F4F0E8]/75">
               <li className="flex items-start gap-2.5">
                 <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#D4AF37]" />
-                <span className="leading-relaxed">{STUDIO_INFO.address}</span>
+                <a
+                  href={STUDIO_INFO.appleMapsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="leading-relaxed hover:text-[#D4AF37] transition-colors"
+                >
+                  {STUDIO_INFO.address}
+                </a>
               </li>
               <li>
                 <a
@@ -127,13 +134,22 @@ export const Footer: React.FC = () => {
               </li>
               <li>
                 <a
-                  href={STUDIO_INFO.instagramUrl}
+                  href={STUDIO_INFO.instagramDmUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-2.5 hover:text-[#D4AF37] transition-colors"
                 >
                   <Instagram className="h-4 w-4 shrink-0 text-[#D4AF37]" />
-                  <span>@{STUDIO_INFO.instagramHandle}</span>
+                  <span>Book on Instagram (@{STUDIO_INFO.instagramHandle})</span>
+                </a>
+              </li>
+              <li>
+                <a
+                  href={`mailto:${STUDIO_INFO.studioEmail}`}
+                  className="inline-flex items-center gap-2.5 hover:text-[#D4AF37] transition-colors"
+                >
+                  <Mail className="h-4 w-4 shrink-0 text-[#D4AF37]" />
+                  <span>{STUDIO_INFO.studioEmail}</span>
                 </a>
               </li>
             </ul>
